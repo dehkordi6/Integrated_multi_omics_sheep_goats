@@ -1,0 +1,446 @@
+#!/bin/bash
+#SBATCH -J sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1 
+#SBATCH -n 8
+#SBATCH -o %j.sample_name.result 
+#SBATCH -e %j.sample_name.error
+
+/public/home/s20233040742/software/miniconda3/bin/fastp -i ./sample_name_1.fastq.gz -I ./sample_name_2.fastq.gz \
+  -o ./clean_data/sample_name_clean_1.fastq.gz -O ./clean_data/sample_name_clean_2.fastq.gz \
+  --detect_adapter_for_pe \
+  --cut_front --cut_tail \
+  --cut_window_size 4 \
+  --cut_mean_quality 20 \
+  --n_base_limit 5 \
+  --length_required 50 \
+  --thread 8 \
+  --html sample_name.fastp.html \
+  --trim_poly_g \
+  --trim_poly_x \
+  --json sample_name.fastp.json && echo "**** sample_name done ****" || echo "**** sample_name  fail ****"  
+**********************************************************************************************************
+find *gz | cut -d "_" -f 1 | sort | uniq > sample.list
+cat sample.list | while read i; do sed "s/sample_name/$i/g" step.slurm > $i.slurm; done
+find *.gz | cut -d "_" -f 1 | sort | uniq | while read i; do sed "s/sample_name/$i/g" step.slurm> $i.slurm; done
+find *.slurm | grep -v "^step" | while read i; do sbatch $i; sleep 0.8; done
+**********************************************************************************************************
+index in ref directory
+#!/bin/bash
+#SBATCH -J build_index #job name
+#SBATCH -p Cnode_all
+#SBATCH -N 1 # node number
+#SBATCH -n 8
+#SBATCH --mem 64G
+#SBATCH -o build_index.out
+date
+
+workdir=/public/home/RNA_Seq/SheepBrain/ref
+reference=/public/home/RNA_Seq/SheepBrain/ref/GCF.fna
+gtf=/public/home/RNA_Seq/SheepBrain/ref/GCF.gtf
+index=/public/home/RNA_Seq/SheepBrain/ref/star_index
+
+/public/home/s20223040682/software/STAR-2.7.11b/bin/Linux_x86_64_static/STAR \
+--runMode genomeGenerate \
+--runThreadN 8 \
+--genomeDir $index \
+--genomeFastaFiles $reference \
+--sjdbGTFfile $gtf \
+&& echo "****index success****" || echo "****index fail****"
+*************************************************************************************************************
+#!/bin/bash
+#SBATCH -J sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1 
+#SBATCH -n 8
+#SBATCH --mem 64G
+#SBATCH -o %j.sample_name.result 
+#SBATCH -e %j.sample_name.error
+
+workdir=/public/home/RNA_Seq/SheepMuscle/ref
+reference=/public/home/RNA_Seq/SheepMuscle/ref/GCF.fna
+gtf=/public/home/RNA_Seq/SheepMuscle/ref/GCF.gtf
+index=/public/home/RNA_Seq/SheepMuscle/ref/star_index
+
+echo "**** STAR sample_name align start ****"
+/public/home/s20223040682/software/STAR-2.7.11b/bin/Linux_x86_64_static/STAR --runThreadN 6 \
+--genomeDir $index \
+--readFilesIn /public/home/RNA_Seq/SheepMuscle/clean_data/sample_name_1.fastq.gz /public/home/RNA_Seq/SheepMuscle/clean_data/sample_name_2.fastq.gz \
+--runMode alignReads \
+--readFilesCommand zcat \
+--quantMode TranscriptomeSAM \
+--outSAMtype BAM SortedByCoordinate \
+--outSAMunmapped Within \
+--outFilterMismatchNmax 3 \
+--outFilterMultimapNmax 10 \
+--outFileNamePrefix $workdir/align/sample_name. && echo "**** sample_name mapping done ****" || echo "**** sample_name mapping fail ****"
+***********************************************************************************************************
+#!/bin/bash
+#SBATCH -J sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1 
+#SBATCH -n 1
+#SBATCH -o %j.sample_name.result 
+#SBATCH -e %j.sample_name.error
+
+workdir=/public/home/RNA_Seq/SheepMuscle/ref
+reference=/public/home/RNA_Seq/SheepMuscle/ref/GCF.fna
+gtf=/public/home/RNA_Seq/SheepMuscle/ref/GCF.gtf
+index=/public/home/RNA_Seq/SheepMuscle/ref/star_index
+
+/public/home/s20233040742/software/miniconda3/bin/samtools view -h -b -F 4 $workdir/align/sample_name.Aligned.sortedByCoord.out.bam > $workdir/align/sample_name.bam && echo "sample_name done" || echo "sample_name fail"
+
+*********************************************************************************************************
+#!/bin/bash
+#SBATCH -J sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1 
+#SBATCH -n 2
+#SBATCH -o %j.sample_name.result 
+#SBATCH -e %j.sample_name.error
+
+workdir=/public/home/RNA_Seq/SheepMuscle/ref
+reference=/public/home/RNA_Seq/SheepMuscle/ref/GCF.fna
+gtf=/public/home/RNA_Seq/SheepMuscle/ref/GCF.gtf
+index=/public/home/RNA_Seq/SheepMuscle/ref/star_index
+
+/public/home/s20223040682/software/subread-2.1.1-Linux-x86_64/bin/featureCounts -T 6 -p -t exon -g gene_id -a $gtf -o $workdir/align/sample_name.count $workdir/align/sample_name.bam && echo "sample_name done" || echo "sample_name fail"
+**********************************************************************************************************
+/public/home/s20233040742/software/miniconda3/bin/Rscript /public/home/s20223040682/convergent_evolution_syl_space/sheep/transcript/all_fenxi/run_merge_fc_counts_normalization.R -i /public/home/RNA_Seq/SheepMuscle/ref/align -o ./ --pattern .count$ --prefix result_gene  > gene_level_merge.log && echo "done" || echo "fail"
+**********************************************************************************************************
+**********************************************************************************************************
+#!/bin/bash
+# ============================================================
+
+# ---- Reference files ----
+REF_DIR="/path/to/ref"
+REFERENCE="${REF_DIR}/GCF.fna"
+GTF="${REF_DIR}/GCF.gtf"
+STAR_INDEX="${REF_DIR}/star_index"
+
+# ---- Input / output directories ----
+RAW_DATA_DIR="./raw_data"          # where *_1.fastq.gz / *_2.fastq.gz live
+CLEAN_DATA_DIR="./clean_data"
+ALIGN_DIR="${REF_DIR}/align"
+LOG_DIR="./logs"
+
+# ---- Software (use absolute paths or modules) ----
+FASTP="/path/to/fastp"
+STAR="/path/to/STAR"
+SAMTOOLS="/path/to/samtools"
+FEATURECOUNTS="/path/to/featureCounts"
+RSCRIPT="/path/to/Rscript"
+
+# ---- Resource settings ----
+THREADS_FASTP=8
+THREADS_STAR=6
+THREADS_SAMTOOLS=1
+THREADS_FEATURECOUNTS=6
+MEM="64G"
+PARTITION="Cnode_all"
+*************************************************************************************************************
+#!/bin/bash
+#SBATCH -J build_star_index
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH --mem 64G
+#SBATCH -o %j.build_index.out
+#SBATCH -e %j.build_index.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+date
+mkdir -p "${STAR_INDEX}"
+
+"${STAR}" \
+  --runMode genomeGenerate \
+  --runThreadN "${THREADS_STAR}" \
+  --genomeDir "${STAR_INDEX}" \
+  --genomeFastaFiles "${REFERENCE}" \
+  --sjdbGTFfile "${GTF}" \
+  && echo "**** index success ****" \
+  || echo "**** index fail ****"
+*************************************************************************************************************
+#!/bin/bash
+#SBATCH -J fastp_sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH -o %j.sample_name.fastp.out
+#SBATCH -e %j.sample_name.fastp.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+"${FASTP}" \
+  -i "${RAW_DATA_DIR}/sample_name_1.fastq.gz" \
+  -I "${RAW_DATA_DIR}/sample_name_2.fastq.gz" \
+  -o "${CLEAN_DATA_DIR}/sample_name_clean_1.fastq.gz" \
+  -O "${CLEAN_DATA_DIR}/sample_name_clean_2.fastq.gz" \
+  --detect_adapter_for_pe \
+  --cut_front --cut_tail \
+  --cut_window_size 4 \
+  --cut_mean_quality 20 \
+  --n_base_limit 5 \
+  --length_required 50 \
+  --thread "${THREADS_FASTP}" \
+  --html "${CLEAN_DATA_DIR}/sample_name.fastp.html" \
+  --json "${CLEAN_DATA_DIR}/sample_name.fastp.json" \
+  --trim_poly_g \
+  --trim_poly_x \
+  && echo "**** sample_name done ****" \
+  || echo "**** sample_name fail ****"
+************************************************************************************************************
+#!/bin/bash
+#SBATCH -J star_sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 8
+#SBATCH --mem 64G
+#SBATCH -o %j.sample_name.star.out
+#SBATCH -e %j.sample_name.star.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+mkdir -p "${ALIGN_DIR}"
+
+echo "**** STAR sample_name align start ****"
+"${STAR}" \
+  --runThreadN "${THREADS_STAR}" \
+  --genomeDir "${STAR_INDEX}" \
+  --readFilesIn "${CLEAN_DATA_DIR}/sample_name_clean_1.fastq.gz" \
+                "${CLEAN_DATA_DIR}/sample_name_clean_2.fastq.gz" \
+  --runMode alignReads \
+  --readFilesCommand zcat \
+  --quantMode TranscriptomeSAM \
+  --outSAMtype BAM SortedByCoordinate \
+  --outSAMunmapped Within \
+  --outFilterMismatchNmax 3 \
+  --outFilterMultimapNmax 10 \
+  --outFileNamePrefix "${ALIGN_DIR}/sample_name." \
+  && echo "**** sample_name mapping done ****" \
+  || echo "**** sample_name mapping fail ****"
+***************************************************************************************************************
+#!/bin/bash
+#SBATCH -J samtools_sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -o %j.sample_name.samtools.out
+#SBATCH -e %j.sample_name.samtools.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+"${SAMTOOLS}" view \
+  -h -b -F 4 \
+  "${ALIGN_DIR}/sample_name.Aligned.sortedByCoord.out.bam" \
+  > "${ALIGN_DIR}/sample_name.bam" \
+  && echo "sample_name done" \
+  || echo "sample_name fail"
+***************************************************************************************************************
+#!/bin/bash
+#SBATCH -J samtools_sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -o %j.sample_name.samtools.out
+#SBATCH -e %j.sample_name.samtools.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+"${SAMTOOLS}" view \
+  -h -b -F 4 \
+  "${ALIGN_DIR}/sample_name.Aligned.sortedByCoord.out.bam" \
+  > "${ALIGN_DIR}/sample_name.bam" \
+  && echo "sample_name done" \
+  || echo "sample_name fail"
+***************************************************************************************************************
+#!/bin/bash
+#SBATCH -J fc_sample_name
+#SBATCH -p Cnode_all
+#SBATCH -N 1
+#SBATCH -n 2
+#SBATCH -o %j.sample_name.fc.out
+#SBATCH -e %j.sample_name.fc.err
+
+source "$(dirname "$0")/../config/config.sh"
+
+"${FEATURECOUNTS}" \
+  -T "${THREADS_FEATURECOUNTS}" \
+  -p -t exon -g gene_id \
+  -a "${GTF}" \
+  -o "${ALIGN_DIR}/sample_name.count" \
+  "${ALIGN_DIR}/sample_name.bam" \
+  && echo "sample_name done" \
+  || echo "sample_name fail"
+
+**************************************************************************************************************
+/public/home/software/miniconda3/bin/Rscript /public/home/convergent_evolution_syl_space/sheep/transcript/all_fenxi/run_merge_fc_counts_normalization.R -i /public/home/RNA_Seq/ref/align -o ./ --pattern '.count$' --prefix result_gene > gene_level_merge.log 2>&1 && echo "done" || echo "fail"
+*************************************************************************************************************
+###Protein coding genes###
+awk -F '\t' '
+$3 == "gene" {
+    n = split($9, attr, ";")
+    gene_id = ""; gene_name = ""; biotype = ""
+
+    for (i = 1; i <= n; i++) {
+        gsub(/^ +| +$/, "", attr[i])          # strip leading/trailing spaces
+
+        if (attr[i] ~ /^gene_id/) {
+            split(attr[i], a, "\""); gene_id = a[2]
+        }
+        if (attr[i] ~ /^gene "/) {
+            split(attr[i], b, "\""); gene_name = b[2]
+        }
+        if (attr[i] ~ /^gene_biotype/) {
+            split(attr[i], c, "\""); biotype = c[2]
+        }
+    }
+
+    print gene_id "\t" gene_name "\t" biotype
+}' GCF.gtf > gene_annotation.txt
+*************************************************************************************************
+# Sheep Brain Differential Expression Analysis 
+
+library(DESeq2)
+library(tibble)
+library(dplyr)
+library(apeglm)
+
+# ========== 0. Directories ==========
+# ---- EDIT THESE PATHS ----
+base_dir    <- "path/to/your/project"          # folder containing input files
+results_dir <- file.path(base_dir, "Results")  # output folder
+
+# ========== 1. Data reading ==========
+count_data <- read.table(file.path(base_dir, "result_gene_genes.counts"),
+                         header = TRUE, row.names = 1, sep = "\t",
+                         check.names = FALSE)
+
+col_data <- read.table(file.path(base_dir, "group.txt"),
+                       header = FALSE,
+                       col.names = c("Group", "Sample"))
+
+col_data <- col_data %>% filter(Sample %in% colnames(count_data))
+count_data <- count_data[, col_data$Sample]
+
+group_levels <- c("Improved", "Landrace")
+col_data$Group <- factor(col_data$Group, levels = group_levels)
+
+# Base dds (not used directly)
+dds0 <- DESeqDataSetFromMatrix(countData = count_data,
+                               colData = col_data,
+                               design = ~ Group)
+cat("Original sheep genes:", nrow(dds0), "\n")
+
+# ========== 3. Keep protein-coding only ==========
+anno <- read.table(file.path(base_dir, "gene_annotation.txt"), header = FALSE, sep = "\t",
+                   col.names = c("gene_id", "gene_name", "gene_biotype"))
+
+protein_coding_genes <- anno$gene_id[anno$gene_biotype == "protein_coding"]
+dds0 <- dds0[rownames(dds0) %in% protein_coding_genes, ]
+cat("After protein_coding filter:", nrow(dds0), "genes\n")
+
+# ========== 4. Filter low expression ==========
+keep <- rowSums(counts(dds0) >= 10) >= (0.5 * ncol(dds0))
+dds0 <- dds0[keep, ]
+cat("After counts filter >=", nrow(dds0), "genes\n")
+
+# ========== 5. Normalization (once) ==========
+dds_norm <- DESeq(dds0)
+norm_counts <- counts(dds_norm, normalized = TRUE)
+
+group_means <- sapply(group_levels, function(g) {
+  rowMeans(norm_counts[, col_data$Group == g, drop = FALSE])
+})
+colnames(group_means) <- paste0("mean_", group_levels)
+
+genes_of_interest <- c(
+  "C11H2orf15", "LOC102182595", "LOC102182312", "LOC102176126", "C15H11orf88",
+  "LONRF2", "ITGB1", "RBL1", "LOC102176872", "LOC102176340",
+  "FAM78B", "TMC5", "LOC102191827", "GMDS", "CPED1",
+  "STPG2", "FER", "ITPR2", "DST", "TMEM117",
+  "ST6GALNAC3", "SLC9A9", "LOC102181821", "CCSER1", "NELL1",
+  "PRKG1", "GALNTL6", "CSMD1", "ANKRD23", "ATP6V1E1",
+  "COPZ1", "EDN3", "BPIFB1", "BCL2L13", "EDA2R",
+  "SLC43A3", "TONSL", "HADH", "LOC102188914", "VPS28",
+  "ZNF512B", "GNE", "BVES", "CDH26", "RXFP2",
+  "TMPRSS4", "LRP8", "NPR3", "SYTL3", "NFKB1",
+  "CREB3L2", "ABCG2", "KDM6A", "MANBA", "FLT1",
+  "GLT1D1", "JARID2", "GLIS1", "ADARB2", "OPHN1",
+  "ISPD", "MSI2", "ZBTB20", "GRID2"
+)
+
+comparisons <- combn(group_levels, 2, simplify = FALSE)
+dir.create(results_dir, showWarnings = FALSE, recursive = TRUE)
+
+# ================================================================
+# Modified: Group1 is baseline -> log2FC = group1 - group2
+# ================================================================
+for (comp in comparisons) {
+
+  group1 <- comp[1]
+  group2 <- comp[2]
+  label  <- paste0(group1, "_vs_", group2)
+
+  cat("\n===== Running comparison:", label, "=====\n")
+
+  # Set baseline = group2 (denominator in model)
+  dds_tmp <- dds0
+  dds_tmp$Group <- relevel(dds_tmp$Group, ref = group2)
+
+  # Run DESeq
+  dds_tmp <- DESeq(dds_tmp)
+
+  rn <- resultsNames(dds_tmp)
+
+  # coef = group1_vs_group2
+  coef_name <- grep(paste0("Group_", group1, "_vs_", group2, "$"), rn, value = TRUE)
+
+  if (length(coef_name) == 0) {
+    cat("!! No coef found for ", label, "\n")
+    next
+  }
+
+  # log2FC = group1 - group2
+  res <- results(dds_tmp, contrast = c("Group", group1, group2))
+
+  # apeglm shrinkage
+  resLFC <- lfcShrink(dds_tmp, coef = coef_name, type = "apeglm")
+
+  res_df <- as.data.frame(resLFC)
+  res_df$gene <- rownames(res_df)
+  res_df <- cbind(res_df, group_means[rownames(res_df), , drop = FALSE])
+  res_df <- res_df[order(res_df$pvalue), ]
+
+  write.table(res_df,
+              file.path(results_dir, paste0(label, ".shrinked.txt")),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+
+  sig <- subset(res_df, padj < 0.05)
+  write.table(sig,
+              file.path(results_dir, paste0(label, "_sig_genes.shrinked.txt")),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+
+  selected <- res_df %>% filter(gene %in% genes_of_interest)
+  write.table(selected,
+              file.path(results_dir, paste0(label, "_selected_genes.shrinked.txt")),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+
+  cat("Completed:", label, "\n")
+}
+
+cat("\n==== ALL COMPARISONS DONE ====\n")
+***************************************************************************************************
+
+
+
+
+
+
+
+
+
+
+
+
